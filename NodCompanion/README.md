@@ -14,7 +14,7 @@ iPhone 17 Pro against its owner's Nod; the automated tests run against a stand-i
 
 | Part | State |
 | --- | --- |
-| Conversation and dialogue logic (`NodCore`) | Written and tested: 127 unit tests pass |
+| Conversation and dialogue logic (`NodCore`) | Written and tested: 132 unit tests pass |
 | Voice: Supertonic 3 through sherpa-onnx | Produces English and Korean audio on a Mac (0.3 to 0.7 s per sentence) and speaks in the iPhone simulator. On an iPhone 17 Pro it has been heard, in the dialogue and as the samples in Settings |
 | Voice: Phonon through FluidAudio (English only) | On a Mac it renders about 17 to 20 times faster than real time, and Apple's recogniser transcribed its audio correctly. In the iPhone simulator the model downloads, loads and plays without an error. Not confirmed on a device |
 | Speech recognition: Apple, Rumble-2-Flash | On a Mac, audio files fed through the app's listening code came back as the right text, one result per utterance, in English and Korean. On an iPhone 17 Pro the dialogue has been used with a real microphone; which recogniser was chosen then is not recorded, and Rumble-2-Flash is not confirmed on a device |
@@ -165,6 +165,12 @@ VoiceComparison/              the voice comparison that preceded the choice of S
 
 *Interrupt by Talking* in Settings switches step 3 and 4 off: the app then does not listen
 while it speaks, and Stop interrupts it.
+
+**Mute** at the bottom of the dialogue ignores everything heard until you unmute: nothing is
+sent and nothing interrupts the voice, but replies are still spoken. An utterance that began
+while muted is dropped whole, even if you unmute before it ends. The microphone itself stays
+open while muted, so the system's microphone indicator stays on. Tried in the simulator with
+the simulated microphone; not yet on a device.
 
 In a simulation with recorded speech (`voice-check gate`, a scratch tool, not in this folder),
 an echo 8 to 35 dB below the playback never started an utterance, where loudness alone started

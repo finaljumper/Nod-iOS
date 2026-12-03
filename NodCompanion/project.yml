@@ -45,6 +45,8 @@ targets:
         CODE_SIGN_STYLE: Automatic
         PRODUCT_NAME: NodCompanion
         GENERATE_INFOPLIST_FILE: YES
+        # Nod's mark as nod.n8n.io shows it, in App/Assets.xcassets.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_KEY_CFBundleDisplayName: Nod
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity

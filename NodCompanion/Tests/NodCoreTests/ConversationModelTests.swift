@@ -490,6 +490,67 @@ final class ConversationModelTests: XCTestCase {
         model.stopDialogue()
     }
 
+    /// Lets the events a test has sent through a recogniser reach the model.
+    private func settle() async {
+        try? await Task.sleep(for: .milliseconds(20))
+    }
+
+    func testWhileMutedNothingHeardIsSentAndUnmutingListensAgain() async {
+        let input = ManualSpeechInput()
+        let model = makeModel(speechInput: input)
+        model.startDialogue()
+        model.setMicrophoneMuted(true)
+        XCTAssertEqual(model.dialogueState, .muted)
+
+        input.say("what is on my calendar")
+        await settle()
+        XCTAssertFalse(model.userIsSpeaking)
+        XCTAssertEqual(model.liveTranscript, "")
+        XCTAssertTrue(model.items.isEmpty, "nothing said while muted is sent")
+
+        // Speech that began while muted is dropped, even when it ends after unmuting.
+        input.send(.speechStarted)
+        input.send(.partial("still muted"))
+        await settle()
+        model.setMicrophoneMuted(false)
+        XCTAssertEqual(model.dialogueState, .listening)
+        input.send(.final("still muted then unmuted"))
+        await settle()
+        XCTAssertTrue(model.items.isEmpty)
+
+        input.say("what is on my calendar")
+        await until("the request after unmuting") { !self.messages(model, .user).isEmpty }
+        XCTAssertEqual(messages(model, .user).map(\.text), ["what is on my calendar"])
+        model.stopDialogue()
+    }
+
+    func testMutingWhileTheUserTalksOverAReplyLetsTheVoiceGoOn() async {
+        let input = ManualSpeechInput()
+        let model = makeModel(speechInput: input)
+        model.startDialogue()
+        input.say("what is on my calendar")
+        await until("the reply to be spoken") { model.phase == .idle && model.isSpeaking }
+
+        input.send(.speechStarted)
+        await settle()
+        XCTAssertEqual(speech.pauseCount, 1)
+        model.setMicrophoneMuted(true)
+        XCTAssertEqual(speech.resumeCount, 1, "the voice goes on")
+        XCTAssertFalse(model.userIsSpeaking)
+        XCTAssertEqual(model.dialogueState, .speaking)
+
+        input.send(.final("something else"))
+        await settle()
+        XCTAssertEqual(messages(model, .user).count, 1)
+        XCTAssertEqual(speech.stopCount, 1, "only the stop before the first request")
+
+        // Starting again, as a change of language does, stays muted.
+        model.stopDialogue()
+        model.startDialogue()
+        XCTAssertTrue(model.isMicrophoneMuted)
+        model.stopDialogue()
+    }
+
     func testLeavingTheDialogueStopsListeningAndTheVoice() async {
         let input = ScriptedSpeechInput(phrases: ["hello there"], wordDelay: 0.05, pauseBetweenPhrases: 0.05, loops: true)
         let model = makeModel(speechInput: input)
@@ -514,5 +575,34 @@ final class ConversationModelTests: XCTestCase {
         model.startDialogue()
         XCTAssertFalse(model.isDialogueActive)
         XCTAssertEqual(model.dialogueState, .off)
+    }
+}
+
+/// A recogniser the test speaks through, one event at a time.
+@MainActor
+final class ManualSpeechInput: SpeechInput {
+    private var continuation: AsyncThrowingStream<SpeechInputEvent, Error>.Continuation?
+
+    var availability: SpeechInputAvailability { .ready }
+
+    func start(languages: [String], continuous: Bool) -> AsyncThrowingStream<SpeechInputEvent, Error> {
+        let (stream, continuation) = AsyncThrowingStream<SpeechInputEvent, Error>.makeStream()
+        self.continuation = continuation
+        return stream
+    }
+
+    func send(_ event: SpeechInputEvent) { continuation?.yield(event) }
+
+    func say(_ text: String) {
+        send(.speechStarted)
+        send(.partial(text))
+        send(.final(text))
+    }
+
+    func finish() {}
+
+    func cancel() {
+        continuation?.finish()
+        continuation = nil
     }
 }

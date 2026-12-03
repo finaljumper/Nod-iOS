@@ -5,7 +5,7 @@ import UIKit
 /// Hands-free conversation: the app listens all the time, sends what the user says, and
 /// speaks the reply. Talking over a reply stops it.
 ///
-/// Functional layer (glass): the navigation bar (system) and the two buttons at the bottom.
+/// Functional layer (glass): the navigation bar (system) and the buttons at the bottom.
 /// Content layer (no glass): the state indicator, the texts and the approval card.
 struct DialogueScreen: View {
     @Environment(ConversationModel.self) private var conversation
@@ -44,12 +44,20 @@ struct DialogueScreen: View {
                     Button(role: .close) { dismiss() }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Picker("Language you speak", selection: $app.spokenLanguage) {
-                        ForEach(app.spokenLanguages, id: \.code) { language in
-                            Text(language.name).tag(language.code)
+                    // A menu rather than a menu-style picker: in the toolbar a picker stretches
+                    // to fill the bar, while a menu's button is as wide as its label.
+                    Menu {
+                        Picker("Language you speak", selection: $app.spokenLanguage) {
+                            ForEach(app.spokenLanguages, id: \.code) { language in
+                                Text(language.name).tag(language.code)
+                            }
                         }
+                        .pickerStyle(.inline)
+                    } label: {
+                        Text(spokenLanguageName)
                     }
-                    .pickerStyle(.menu)
+                    .accessibilityLabel("Language you speak")
+                    .accessibilityValue(spokenLanguageName)
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -60,6 +68,7 @@ struct DialogueScreen: View {
         }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
+            conversation.setMicrophoneMuted(false)
             conversation.startDialogue()
         }
         .onDisappear {
@@ -71,6 +80,10 @@ struct DialogueScreen: View {
             conversation.stopDialogue()
             conversation.startDialogue()
         }
+    }
+
+    private var spokenLanguageName: String {
+        app.spokenLanguages.first { $0.code == app.spokenLanguage }?.name ?? app.spokenLanguage
     }
 
     private var unavailableReason: String? {
@@ -107,6 +120,9 @@ struct DialogueScreen: View {
     private var controls: some View {
         GlassEffectContainer(spacing: 16) {
             HStack(spacing: 16) {
+                if conversation.isDialogueActive {
+                    muteButton
+                }
                 if conversation.phase.isBusy || conversation.isSpeaking {
                     Button {
                         conversation.interrupt()
@@ -128,6 +144,22 @@ struct DialogueScreen: View {
             }
         }
         .animation(.snappy, value: conversation.phase.isBusy || conversation.isSpeaking)
+        .animation(.snappy, value: conversation.isDialogueActive)
+    }
+
+    private var muteButton: some View {
+        let muted = conversation.isMicrophoneMuted
+        return Button {
+            conversation.setMicrophoneMuted(!muted)
+        } label: {
+            Label(muted ? "Unmute" : "Mute", systemImage: muted ? "mic.slash.fill" : "mic.fill")
+                .contentTransition(.symbolEffect(.replace))
+                .frame(maxWidth: .infinity, minHeight: 36)
+        }
+        .buttonStyle(.glass)
+        .tint(muted ? .orange : .primary)
+        .sensoryFeedback(.selection, trigger: muted)
+        .accessibilityHint(muted ? "Nod hears you again" : "Nod stops hearing you until you unmute")
     }
 
     private func lastMessage(_ role: ChatMessage.Role) -> ChatMessage? {
@@ -176,6 +208,7 @@ private struct StateIndicator: View {
         switch state {
         case .off: return "mic.slash"
         case .listening: return "waveform"
+        case .muted: return "mic.slash.fill"
         case .hearing: return "mic.fill"
         case .thinking: return "ellipsis"
         case .waitingForApproval: return "hand.raised.fill"
@@ -187,6 +220,7 @@ private struct StateIndicator: View {
         switch state {
         case .off: return "Not listening"
         case .listening: return "Listening"
+        case .muted: return "Muted"
         case .hearing: return "Hearing you"
         case .thinking: return "Thinking"
         case .waitingForApproval: return "Waiting for your approval"

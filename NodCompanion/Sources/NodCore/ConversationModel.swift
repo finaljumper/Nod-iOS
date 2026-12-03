@@ -25,6 +25,9 @@ public final class ConversationModel {
     public private(set) var isDialogueActive = false
     /// In a dialogue: the user is talking right now.
     public private(set) var userIsSpeaking = false
+    /// In a dialogue: what the microphone hears is neither sent nor allowed to interrupt the
+    /// voice. Nod's replies are still shown and spoken.
+    public private(set) var isMicrophoneMuted = false
     /// A message from the recogniser, such as a speech model being downloaded.
     public private(set) var speechInputNotice: String?
 
@@ -64,6 +67,9 @@ public final class ConversationModel {
     @ObservationIgnored private var recentlySpoken: [(text: String, date: Date)] = []
     /// The voice is held because the microphone heard something while it spoke.
     @ObservationIgnored private var voiceHeldForUser = false
+    /// The utterance in progress began, or was still going, while the microphone was muted:
+    /// none of it is sent, even if the user unmutes before it ends.
+    @ObservationIgnored private var discardingUtterance = false
 
     public init(
         transport: any NodTransport,
@@ -101,7 +107,7 @@ public final class ConversationModel {
 
     /// What a hands-free dialogue is doing, for the dialogue screen.
     public enum DialogueState: Sendable, Equatable {
-        case off, listening, hearing, thinking, waitingForApproval, speaking
+        case off, listening, muted, hearing, thinking, waitingForApproval, speaking
     }
 
     public var dialogueState: DialogueState {
@@ -109,7 +115,8 @@ public final class ConversationModel {
         if userIsSpeaking { return .hearing }
         if phase == .waitingForApproval || !pendingApprovals.isEmpty { return .waitingForApproval }
         if isSpeaking { return .speaking }
-        return phase.isBusy ? .thinking : .listening
+        if phase.isBusy { return .thinking }
+        return isMicrophoneMuted ? .muted : .listening
     }
 
     /// Whether a user message can be sent again with the button next to it.
@@ -576,6 +583,7 @@ public final class ConversationModel {
         cancelListening()
         isDialogueActive = true
         userIsSpeaking = false
+        discardingUtterance = false
         liveTranscript = ""
         let stream = speechInput.start(languages: listeningLanguages, continuous: true)
         listenTask = Task { [weak self] in
@@ -609,7 +617,36 @@ public final class ConversationModel {
         speechInputNotice = nil
     }
 
+    /// Mutes or unmutes the microphone in a dialogue. Muting drops what the user is saying,
+    /// and lets the voice go on if that had held it. Starting the dialogue again, as a change
+    /// of language does, keeps it muted.
+    public func setMicrophoneMuted(_ muted: Bool) {
+        guard muted != isMicrophoneMuted else { return }
+        Self.trace("microphone muted=\(muted)")
+        isMicrophoneMuted = muted
+        guard muted, userIsSpeaking else { return }
+        discardingUtterance = true
+        userIsSpeaking = false
+        liveTranscript = ""
+        if voiceHeldForUser {
+            voiceHeldForUser = false
+            speech.resume()
+        }
+    }
+
     private func handleDialogue(_ event: SpeechInputEvent) {
+        if isMicrophoneMuted || discardingUtterance {
+            switch event {
+            case .speechStarted, .partial:
+                discardingUtterance = true
+                return
+            case .final:
+                discardingUtterance = false
+                return
+            case .notice:
+                break
+            }
+        }
         switch event {
         case .speechStarted:
             userBeganSpeaking()
